@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="periphpower-token" content="__PERIPHPOWER_TOKEN__">
+<title>外设电量</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="app-shell" id="shell">
+  <aside class="sidebar" id="sidebar" aria-label="主导航">
+    <div class="brand-row">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="38" height="38">
+          <rect width="32" height="32" rx="7.4" fill="#141413"/>
+          <rect x="6.5" y="10.5" width="15.6" height="11" rx="3.1" fill="none" stroke="#fff" stroke-width="2.1"/>
+          <rect x="8.8" y="12.8" width="7.2" height="6.4" rx="1.2" fill="#fff"/>
+          <rect x="23.4" y="14" width="1.7" height="4" rx="0.8" fill="#fff"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-name">外设电量</span>
+        <span class="brand-tag">peripheral power</span>
+      </div>
+      <button class="icon-btn sidebar-collapse" id="collapseBtn" title="折叠侧栏" aria-label="折叠侧栏">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="m15 10-2 2 2 2"/></svg>
+      </button>
+    </div>
+
+    <nav class="nav">
+      <div class="nav-label">工作台</div>
+      <a class="nav-item" href="#/devices" data-view="devices">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="16" height="10" rx="3"/><path d="M21 10.5v3"/><path d="M6.5 10.5h5"/></svg>
+        <span>设备</span>
+        <span class="nav-count" id="navDevices">0</span>
+      </a>
+      <a class="nav-item" href="#/settings" data-view="settings">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.96 4.6H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 8.9v.05a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.99z"/></svg>
+        <span>设置</span>
+      </a>
+      <a class="nav-item" href="#/about" data-view="about">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.7h.01"/></svg>
+        <span>关于</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="service-card">
+        <div class="service-row"><span class="dot" id="serviceDot"></span><span class="service-title">本地服务</span></div>
+        <div class="mono service-url" id="serviceUrl">127.0.0.1:—</div>
+      </div>
+      <div class="sidebar-meta"><span id="versionLabel">v2.0.0</span><span>仅本机 · 免安装</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="crumbs"><span class="crumb">本机</span><span class="crumb-sep">/</span><span id="crumb">设备</span></div>
+      <div class="topbar-right">
+        <span class="conn-pill"><span class="dot"></span>本地服务 · <span class="mono" id="portLabel">—</span></span>
+      </div>
+    </header>
+
+    <div class="content" id="content">
+      <section class="view" data-view="devices">
+        <section class="hero" id="hero" data-state="unknown">
+          <div class="hero-left">
+            <div class="mono-label">LOCAL ONLY · PASSIVE LISTEN</div>
+            <h1>外设电量，一眼看清。</h1>
+            <p class="hero-sub">只接收设备自发上报的电量心跳，不向任何设备写入命令。</p>
+            <div class="hero-tags"><span>2.4G 接收器</span><span>蓝牙</span><span>只读监听</span></div>
+            <div class="hero-actions">
+              <button class="btn btn-dark" id="refreshBtn">立即刷新</button>
+              <button class="btn btn-ghost" id="heroSettings">设置</button>
+            </div>
+          </div>
+          <div class="master">
+            <div class="master-top"><span class="mono-label">最低电量 · LOWEST</span><span class="master-state" id="masterState">等待上报</span></div>
+            <div class="master-num"><span id="masterLevel">—</span><span class="master-unit">%</span></div>
+            <div class="master-sub" id="masterSub">暂无设备读数</div>
+            <div class="master-bar"><span id="masterBar"></span></div>
+            <div class="master-foot"><span id="masterUpdated">上次刷新 —</span><span id="masterKnown" class="mono">0 / 0</span></div>
+          </div>
+        </section>
+
+        <section class="stats">
+          <div class="stat"><span class="stat-label">已连接</span><strong id="statConnected">0</strong></div>
+          <div class="stat"><span class="stat-label">有电量</span><strong id="statKnown">0</strong></div>
+          <div class="stat"><span class="stat-label">充电中</span><strong id="statCharging">0</strong></div>
+          <div class="stat"><span class="stat-label">候选读数</span><strong id="statCandidates">0</strong></div>
+        </section>
+
+        <section class="section-head">
+          <h2>设备 <span class="count" id="deviceCount">0</span></h2>
+          <span class="mono sec-meta" id="deviceMeta">被动监听 · 只收不发</span>
+        </section>
+
+        <div class="device-grid" id="deviceGrid"></div>
+
+        <div class="empty" id="emptyState" hidden>
+          <div class="empty-mark" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="17" width="30" height="15" rx="4"/><path d="M40 22v5"/><path d="M13 21h9"/></svg>
+          </div>
+          <p class="empty-title">当前没有已连接的设备</p>
+          <p class="empty-sub">连接蓝牙外设，或插入 2.4G 接收器后点击「立即刷新」。</p>
+        </div>
+      </section>
+
+      <section class="view" data-view="settings" hidden>
+        <div class="page-head"><h1>设置</h1><p>修改立即生效，无需重启程序。</p></div>
+
+        <div class="panel">
+          <div class="panel-title">窗口与刷新</div>
+          <div class="row">
+            <div class="row-label"><strong>显示位置</strong><span>窗口打开时出现的位置</span></div>
+            <div class="segmented" data-key="display">
+              <button data-value="0">任务栏同排</button>
+              <button data-value="1">记住上次位置</button>
+              <button data-value="2">屏幕中央</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-label"><strong>刷新频率</strong><span>定时重新读取所有设备</span></div>
+            <div class="segmented" data-key="interval">
+              <button data-value="30">30 秒</button>
+              <button data-value="60">1 分钟</button>
+              <button data-value="180">3 分钟</button>
+              <button data-value="300">5 分钟</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">提醒</div>
+          <div class="row">
+            <div class="row-label"><strong>低电量变色</strong><span>低于该值时电量数字转红，并触发提醒</span></div>
+            <div class="segmented" data-key="threshold">
+              <button data-value="10">10%</button>
+              <button data-value="15">15%</button>
+              <button data-value="20">20%</button>
+              <button data-value="25">25%</button>
+              <button data-value="30">30%</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-label"><strong>低电量提醒</strong><span>电量低于阈值时弹出系统气泡</span></div>
+            <button class="switch" role="switch" data-switch="lowAlert" aria-checked="true"><span></span></button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">启动</div>
+          <div class="row">
+            <div class="row-label"><strong>开机自启</strong><span>登录 Windows 时自动启动并驻留托盘</span></div>
+            <button class="switch" role="switch" data-switch="autoStart" aria-checked="false"><span></span></button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">已隐藏设备 <span class="count" id="hiddenCount">0</span></div>
+          <div id="hiddenList" class="hidden-list"></div>
+          <p class="hint" id="hiddenHint">被隐藏的设备不会出现在面板、托盘图标和提醒里。</p>
+        </div>
+      </section>
+
+      <section class="view" data-view="about" hidden>
+        <div class="page-head"><h1>关于</h1><p>一个只读、免安装的 Windows 外设电量托盘工具。</p></div>
+        <div class="panel about">
+          <div class="about-brand">
+            <div class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="46" height="46">
+                <rect width="32" height="32" rx="7.4" fill="#141413"/>
+                <rect x="6.5" y="10.5" width="15.6" height="11" rx="3.1" fill="none" stroke="#fff" stroke-width="2.1"/>
+                <rect x="8.8" y="12.8" width="7.2" height="6.4" rx="1.2" fill="#fff"/>
+                <rect x="23.4" y="14" width="1.7" height="4" rx="0.8" fill="#fff"/>
+              </svg>
+            </div>
+            <div><div class="about-name">外设电量</div><div class="mono about-ver" id="aboutVersion">v2.0.0</div></div>
+          </div>
+          <dl class="about-grid">
+            <dt>本地服务</dt><dd class="mono" id="aboutPort">127.0.0.1:—</dd>
+            <dt>数据目录</dt><dd class="mono break" id="aboutDataDir">—</dd>
+            <dt>只读保证</dt><dd>HID 仅以 GENERIC_READ 打开并 ReadFile，从不 WriteFile / SetFeature；蓝牙读数来自 Windows 自己的电量属性。</dd>
+            <dt>隐私</dt><dd>不联网、不上传。页面与接口只绑定 127.0.0.1，每次启动生成新的随机令牌。</dd>
+            <dt>界面</dt><dd>本地网页，由 Microsoft Edge 的应用窗口渲染；找不到 Edge 时退回默认浏览器标签页。</dd>
+          </dl>
+          <div class="about-actions">
+            <button class="btn btn-danger" id="quitBtn">退出外设电量</button>
+            <span class="hint">退出后托盘图标消失，低电量提醒停止。</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="ctx-menu" id="ctxMenu" hidden></div>
+<div class="toast" id="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>
