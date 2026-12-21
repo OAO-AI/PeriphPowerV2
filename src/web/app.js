@@ -373,8 +373,14 @@
   });
 
   var collapseBtn = $('collapseBtn');
+  function syncCollapseButton() {
+    var collapsed = document.body.classList.contains('collapsed');
+    collapseBtn.title = collapsed ? '展开侧栏' : '折叠侧栏';
+    collapseBtn.setAttribute('aria-label', collapsed ? '展开侧栏' : '折叠侧栏');
+  }
   collapseBtn.addEventListener('click', function () {
     document.body.classList.toggle('collapsed');
+    syncCollapseButton();
     try { localStorage.setItem('pp.collapsed', document.body.classList.contains('collapsed') ? '1' : '0'); }
     catch (e) { }
   });
@@ -384,6 +390,7 @@
       document.body.classList.add('collapsed');
     }
   } catch (e) { }
+  syncCollapseButton();
 
   setInterval(function () {
     if (!state || !state.settings || state.settings.displayPosition !== 1) return;
