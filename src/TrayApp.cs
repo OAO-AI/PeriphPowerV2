@@ -36,7 +36,6 @@ namespace PeriphPower
         private readonly HttpServer server;
         private readonly AppWindow window;
         private readonly string dataDir;
-        private int lastRevision = -1;
         private List<PowerDevice> devices = new List<PowerDevice>();
         private List<PowerDevice> visibleDevices = new List<PowerDevice>();
         private DateTime updated = DateTime.Now;
@@ -93,7 +92,7 @@ namespace PeriphPower
             {
                 settings.PanelX = -1;
                 settings.PanelY = -1;
-                settings.DisplayPosition = 0;
+                settings.DisplayPosition = 2;
                 settings.Save();
                 RebuildState();
                 window.Reposition();
@@ -111,19 +110,13 @@ namespace PeriphPower
             timer = new System.Windows.Forms.Timer();
             timer.Tick += delegate { RefreshData(true); };
 
-            // Passive frames arrive every ~3s; repaint as soon as a reading
-            // changes instead of waiting for the normal refresh interval.
+            // Poll connection/readout state every 3 s so devices that go offline are
+            // hidden promptly and reconnect cards come back without waiting for
+            // the longer battery refresh interval. Passive frame revisions still
+            // trigger the same refresh, and manual HiddenDevices stay hidden.
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 3000;
-            uiTimer.Tick += delegate
-            {
-                int r = PassiveListener.Revision;
-                if (r != lastRevision)
-                {
-                    lastRevision = r;
-                    RefreshData(false);
-                }
-            };
+            uiTimer.Tick += delegate { RefreshData(false); };
             uiTimer.Start();
 
             server = new HttpServer(preferredPort <= 0 ? DefaultPort : preferredPort, HandleRequest);

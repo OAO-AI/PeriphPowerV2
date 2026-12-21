@@ -109,15 +109,21 @@ namespace PeriphPower
         {
             List<PowerDevice> unique = new List<PowerDevice>();
 
+            Dictionary<string, bool> bluetoothConnected;
+            bool bluetoothApiOk = TryGetBluetoothConnectedMap(out bluetoothConnected);
+
             try
             {
-                foreach (PowerDevice d in ScanBluetoothApi()) unique.Add(d);
+                foreach (PowerDevice d in ScanBluetoothApi(bluetoothConnected)) unique.Add(d);
             }
             catch (Exception) { }
 
             // Registry fallback is only a supplement, and every entry must pass
             // a live devnode check so previously paired / offline devices vanish.
-            if (CountBluetooth(unique) == 0)
+            // When the Bluetooth API is available it is authoritative: an empty
+            // result means every paired device is currently disconnected, so the
+            // registry cache must not resurrect them.
+            if (!bluetoothApiOk && CountBluetooth(unique) == 0)
             {
                 try
                 {
@@ -227,10 +233,139 @@ namespace PeriphPower
         }
 
         // ------------------------------------------------------------------
+        // Bluetooth connection state (classic API, read-only query)
+        // ------------------------------------------------------------------
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BtAddress
+        {
+            public ulong ullLong;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BtSystemTime
+        {
+            public ushort wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct BtDeviceInfo
+        {
+            public int dwSize;
+            public BtAddress Address;
+            public uint ulClassofDevice;
+            public int fConnected;
+            public int fRemembered;
+            public int fAuthenticated;
+            public BtSystemTime stLastSeen;
+            public BtSystemTime stLastUsed;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 248)]
+            public string szName;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BtSearchParams
+        {
+            public int dwSize;
+            public int fReturnAuthenticated;
+            public int fReturnRemembered;
+            public int fReturnUnknown;
+            public int fReturnConnected;
+            public int fIssueInquiry;
+            public byte cTimeoutMultiplier;
+            public IntPtr hRadio;
+        }
+
+        [DllImport("bthprops.cpl", SetLastError = true)]
+        private static extern IntPtr BluetoothFindFirstDevice(ref BtSearchParams p, ref BtDeviceInfo info);
+
+        [DllImport("bthprops.cpl", SetLastError = true)]
+        private static extern bool BluetoothFindNextDevice(IntPtr hFind, ref BtDeviceInfo info);
+
+        [DllImport("bthprops.cpl", SetLastError = true)]
+        private static extern bool BluetoothFindDeviceClose(IntPtr hFind);
+
+        /// <summary>
+        /// Queries the real connection flag (fConnected) of every remembered
+        /// Bluetooth device. A paired device can stay present in PnP with a
+        /// cached battery property long after it was switched off; this map is
+        /// what lets the panel hide those offline devices. Returns false when
+        /// the API is unavailable, in which case callers fall back to PnP.
+        /// </summary>
+        private static bool TryGetBluetoothConnectedMap(out Dictionary<string, bool> map)
+        {
+            map = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                BtSearchParams sp = new BtSearchParams();
+                sp.dwSize = Marshal.SizeOf(typeof(BtSearchParams));
+                sp.fReturnAuthenticated = 1;
+                sp.fReturnRemembered = 1;
+                sp.fReturnUnknown = 1;
+                sp.fReturnConnected = 1;
+                sp.fIssueInquiry = 0;
+                sp.hRadio = IntPtr.Zero;
+                BtDeviceInfo info = new BtDeviceInfo();
+                info.dwSize = Marshal.SizeOf(typeof(BtDeviceInfo));
+                IntPtr h = BluetoothFindFirstDevice(ref sp, ref info);
+                if (h == IntPtr.Zero)
+                {
+                    // ERROR_NO_MORE_ITEMS means the API works and no paired
+                    // device exists; any other failure -> fallback to PnP.
+                    return Marshal.GetLastWin32Error() == 259;
+                }
+                try
+                {
+                    int guard = 0;
+                    do
+                    {
+                        string addr = info.Address.ullLong.ToString("X12");
+                        map[addr] = info.fConnected != 0;
+                        guard++;
+                    } while (guard < 256 && BluetoothFindNextDevice(h, ref info));
+                }
+                finally
+                {
+                    BluetoothFindDeviceClose(h);
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                map = null;
+                return false;
+            }
+        }
+
+        private static bool IsHexChar(char c)
+        {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        }
+
+        // Pulls the 12-hex-digit Bluetooth address out of a PnP instance id
+        // such as "...&0&8892CCE86A0B_C00000000" or "BTHLE\DEV_C81AF7015D1F\...".
+        // The address is the LAST 12-hex run; earlier runs are GUID segments
+        // (e.g. 00805F9B34FB in the Bluetooth service GUID).
+        private static string ExtractBluetoothAddress(string instanceId)
+        {
+            if (string.IsNullOrEmpty(instanceId)) return "";
+            string last = "";
+            int i = 0;
+            while (i < instanceId.Length)
+            {
+                if (!IsHexChar(instanceId[i])) { i++; continue; }
+                int start = i;
+                while (i < instanceId.Length && IsHexChar(instanceId[i])) i++;
+                if (i - start == 12) last = instanceId.Substring(start, 12).ToUpperInvariant();
+            }
+            return last;
+        }
+
+        // ------------------------------------------------------------------
         // Bluetooth: SetupAPI, present devices only
         // ------------------------------------------------------------------
 
-        private static List<PowerDevice> ScanBluetoothApi()
+        private static List<PowerDevice> ScanBluetoothApi(Dictionary<string, bool> bluetoothConnected)
         {
             List<PowerDevice> result = new List<PowerDevice>();
             IntPtr set = SetupDiGetClassDevsW(IntPtr.Zero, null, IntPtr.Zero, DIGCF_PRESENT | DIGCF_ALLCLASSES);
@@ -259,6 +394,21 @@ namespace PeriphPower
 
                         // Hard connection check on the exact devnode.
                         if (!IsLiveDevNode(di.DevInst)) continue;
+
+                        // For classic Bluetooth the PnP node and cached battery
+                        // value can stay alive after the device is switched off;
+                        // the Bluetooth API fConnected flag is authoritative.
+                        if (bluetoothConnected != null)
+                        {
+                            string address = ExtractBluetoothAddress(instanceId);
+                            bool connected;
+                            if (address.Length == 12 &&
+                                bluetoothConnected.TryGetValue(address, out connected) &&
+                                !connected)
+                            {
+                                continue;
+                            }
+                        }
 
                         // Old cached readings must not masquerade as live devices.
                         if (IsStaleReading(set, ref di)) continue;
@@ -620,6 +770,13 @@ namespace PeriphPower
                     d.Note = "被动监听自发帧（只收不发）";
                 else
                     d.Note = "电量未提供 · " + info.Note;
+                // Offline peripherals are hidden: a 2.4G receiver without any
+                // passive reading, or one whose heartbeat stopped (Frozen), is
+                // omitted from the panel. Once the peripheral is switched on
+                // again and resumes sending frames, the card returns on the
+                // next refresh. Manually hidden devices are tracked separately
+                // in HiddenDevices and remain hidden.
+                if (passive == null || d.Frozen) continue;
                 result.Add(d);
             }
             return result;

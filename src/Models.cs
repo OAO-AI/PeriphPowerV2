@@ -65,10 +65,10 @@ namespace PeriphPower
         public bool AutoRefresh;
         public int IntervalSec;
 
-        // Panel placement. -1 means "use the default position near the tray".
+        // Panel placement. -1 means "not set".
         public int PanelX;
         public int PanelY;
-        // 0 = 任务栏同排（优先）, 1 = 自由位置, 2 = 屏幕中央
+        // 0 = 任务栏同排, 1 = 自由位置, 2 = 屏幕中央（默认）
         public int DisplayPosition;
         public bool ShowSettings;
         public bool ShowHiddenList;
@@ -85,7 +85,7 @@ namespace PeriphPower
             IntervalSec = 60;
             PanelX = -1;
             PanelY = -1;
-            DisplayPosition = 0;
+            DisplayPosition = 2;
             ShowSettings = false; // settings collapsed by default; gear icon expands
             ShowHiddenList = false;
             PanelTint = 82;
@@ -97,7 +97,7 @@ namespace PeriphPower
             if (Threshold > 50) Threshold = 50;
             if (IntervalSec < 15) IntervalSec = 15;
             if (IntervalSec > 600) IntervalSec = 600;
-            if (DisplayPosition < 0 || DisplayPosition > 2) DisplayPosition = 0;
+            if (DisplayPosition < 0 || DisplayPosition > 2) DisplayPosition = 2;
             if (PanelTint < 50 || PanelTint > 99) PanelTint = 82;
         }
 
@@ -115,7 +115,7 @@ namespace PeriphPower
                     s.IntervalSec = GetInt(k, "IntervalSec", 60);
                     s.PanelX = GetInt(k, "PanelX", -1);
                     s.PanelY = GetInt(k, "PanelY", -1);
-                    s.DisplayPosition = GetInt(k, "DisplayPosition", 0);
+                    s.DisplayPosition = GetInt(k, "DisplayPosition", 2);
                     s.ShowSettings = GetInt(k, "ShowSettings", 0) != 0;
                     s.ShowHiddenList = GetInt(k, "ShowHiddenList", 0) != 0;
                     s.PanelTint = GetInt(k, "PanelTint", 82);
