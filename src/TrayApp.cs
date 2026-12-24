@@ -786,6 +786,7 @@ namespace PeriphPower
             try { timer.Stop(); uiTimer.Stop(); } catch (Exception) { }
             try { server.Stop(); } catch (Exception) { }
             try { window.Dispose(); } catch (Exception) { }
+            try { Thread.Sleep(500); UiCache.Clean(Path.Combine(dataDir, "ui-profile"), 4); } catch (Exception) { }
             tray.Visible = false;
             tray.Dispose();
             try { trayMenu.Hide(); trayMenu.Dispose(); } catch (Exception) { }

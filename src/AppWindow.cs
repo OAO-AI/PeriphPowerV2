@@ -168,6 +168,7 @@ namespace PeriphPower
             ComputeBounds(out x, out y, out w, out h);
             string profile = Path.Combine(dataDir, "ui-profile");
             try { Directory.CreateDirectory(profile); } catch (Exception) { }
+            try { UiCache.Clean(profile, 1); } catch (Exception) { }
 
             string args = "--app=http://127.0.0.1:" + port + "/" +
                 " --user-data-dir=\"" + profile + "\"" +
@@ -175,7 +176,11 @@ namespace PeriphPower
                 " --window-position=" + x + "," + y +
                 " --no-first-run --no-default-browser-check" +
                 " --disable-sync --disable-background-mode" +
-                " --disable-features=TranslateUI";
+                " --disable-component-update --disable-background-networking" +
+                " --disable-domain-reliability --no-pings" +
+                " --disable-client-side-phishing-detection --disable-extensions" +
+                " --disk-cache-size=20971520 --media-cache-size=10485760" +
+                " --disable-features=TranslateUI,OptimizationHints";
             lastArgs = args;
             lastEdge = edge;
 
