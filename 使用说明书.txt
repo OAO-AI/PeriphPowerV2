@@ -186,13 +186,21 @@ csc.exe，无第三方库：
 源码结构：
   AssemblyInfo.cs     版本与产品信息（写入 exe 属性页：文件版本 2.0.0.0）
   Program.cs          入口、单实例、命令行
-  TrayApp.cs          托盘、定时器、提醒、JSON 状态、本地 API
+  TrayApp.cs          托盘生命周期、定时心跳、后台扫描调度、提醒与退出（partial）
+  ApiHandlers.cs      TrayApp 分部：本地 API 路由与参数解析
+  StateBuilder.cs     TrayApp 分部：状态 JSON 组装
+  Alerts.cs           TrayApp 分部：低电量与睡眠提醒
+  TrayIcon.cs         TrayApp 分部：托盘图标绘制
   AppWindow.cs        Edge --app 窗口宿主、定位、图标注入
   HttpServer.cs       TcpListener 手写 HTTP/1.1、令牌与来源校验
   WebUi.cs            内嵌页面 / 样式 / 脚本 / 图标
   IconFactory.cs      ICO 解析与按尺寸取 HICON
   Json.cs             极简 JSON 输出
-  DeviceScanner.cs    蓝牙 / USB / 系统电池扫描与合并
+  DeviceScanner.cs    扫描入口：设备扫描、蓝牙计数、系统电池（partial）
+  BluetoothScanner.cs DeviceScanner 分部：蓝牙 PnP 扫描与注册表回退
+  UsbReceiverScanner.cs DeviceScanner 分部：USB 接收器扫描
+  DeviceMerger.cs     DeviceScanner 分部：双模设备合并与型号归一化
+  DeviceNaming.cs     DeviceScanner 分部：厂商与设备类型推断
   UsbEnumerator.cs    PnP 节点、HID 所有者、总线描述
   UsbCatalog.cs       离线型号库与排除表
   PassiveListener.cs  只读 HID 心跳监听（BBB042 / AULA）
@@ -200,4 +208,5 @@ csc.exe，无第三方库：
   TrayMenu.cs         托盘右键菜单（Win11 风格自绘）
   Theme.cs            状态配色与渐变
   Models.cs           设备模型与设置（注册表）
+  UiCache.cs          Edge 界面缓存清理
   （1.x 的 MainForm.cs 已移至 ..\PeriphPower V1\src\，不参与编译）
