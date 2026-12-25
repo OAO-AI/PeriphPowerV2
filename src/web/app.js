@@ -14,6 +14,8 @@
   var state = null;
   var lastText = '';
   var lastStatus = '';
+  var lastDeviceSig = null;
+  var lastHiddenSig = null;
   var toastTimer = null;
   var currentCard = null;
   var lastPos = null;
@@ -120,6 +122,20 @@
       '</article>';
   }
 
+  // Everything card() renders, minus the volatile timestamp fields: when this
+  // signature is unchanged the cards are kept as-is and only .time is patched,
+  // so hover/focus/scroll are not reset by the 3 s refresh.
+  function deviceSig(list) {
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var d = list[i];
+      out.push([d.id, d.passiveKey, d.name, d.vendor, d.model, d.kind, d.level,
+        d.levelKnown, d.connected, d.charging, d.candidate, d.frozen, d.passive,
+        d.transport, d.protocol, d.source, d.note, d.state].join('|'));
+    }
+    return out.join('\n');
+  }
+
   function render() {
     if (!state) return;
     var s = state.summary || {};
@@ -150,8 +166,23 @@
     $('statCandidates').textContent = s.candidates || 0;
 
     $('deviceMeta').textContent = '被动监听 · 只收不发 · 更新 ' + (state.updated || '—');
-    $('deviceGrid').innerHTML = (state.devices || []).map(card).join('');
-    $('emptyState').hidden = (state.devices || []).length > 0;
+    var deviceList = state.devices || [];
+    var grid = $('deviceGrid');
+    var sig = deviceSig(deviceList);
+    if (sig !== lastDeviceSig) {
+      lastDeviceSig = sig;
+      grid.innerHTML = deviceList.map(card).join('');
+    } else {
+      var nodes = grid.children;
+      for (var i = 0; i < nodes.length && i < deviceList.length; i++) {
+        var timeEl = nodes[i].querySelector('.time');
+        if (timeEl) {
+          var nextTime = deviceList[i].time || '';
+          if (timeEl.textContent !== nextTime) timeEl.textContent = nextTime;
+        }
+      }
+    }
+    $('emptyState').hidden = deviceList.length > 0;
 
     document.querySelectorAll('.segmented').forEach(function (seg) {
       var key = seg.dataset.key;
@@ -168,14 +199,21 @@
 
     var hidden = state.hidden || [];
     $('hiddenCount').textContent = hidden.length;
-    $('hiddenList').innerHTML = hidden.length === 0
-      ? '<p class="hint" style="margin-top:2px">没有隐藏的设备。</p>'
-      : hidden.map(function (h) {
-        return '<div class="hidden-row"><span class="name">' + esc(h.name) + '</span>' +
-          '<button class="btn btn-ghost" data-unhide="' + esc(h.id) + '">取消隐藏</button></div>';
-      }).join('');
+    var hiddenSig = hidden.map(function (h) { return h.id + '|' + h.name; }).join('\n');
+    if (hiddenSig !== lastHiddenSig) {
+      lastHiddenSig = hiddenSig;
+      $('hiddenList').innerHTML = hidden.length === 0
+        ? '<p class="hint" style="margin-top:2px">没有隐藏的设备。</p>'
+        : hidden.map(function (h) {
+          return '<div class="hidden-row"><span class="name">' + esc(h.name) + '</span>' +
+            '<button class="btn btn-ghost" data-unhide="' + esc(h.id) + '">取消隐藏</button></div>';
+        }).join('');
+    }
 
-    if (state.status && state.statusLeft > 0) {
+    var statusActive = !!state.status && (state.statusUntil
+      ? Number(state.statusUntil) > Date.now()
+      : state.statusLeft > 0);
+    if (statusActive) {
       if (state.status !== lastStatus) {
         lastStatus = state.status;
         showToast(state.status);
