@@ -118,11 +118,13 @@ namespace PeriphPower
         private sealed class FrameTracker
         {
             public int Length;
+            public int MagicCode = -1;
             public string Magic = "";
             public int Frames;
             public int Stable;
             public int LastLevel = -1;
-            public byte[][] Recent = new byte[3][];
+            // Reused ring of frame copies; each slot grows only if a longer frame arrives.
+            public byte[][] Recent = new byte[][] { new byte[BufferLen], new byte[BufferLen], new byte[BufferLen] };
             public int RecentCount;
             public string CandidateSignature = "";
             public int CandidateOffset = -1;
@@ -382,16 +384,12 @@ namespace PeriphPower
 
                     IntPtr di = Marshal.AllocHGlobal(diSize);
                     string path = "";
-                    string instance = "";
                     try
                     {
                         Marshal.WriteInt32(di, diSize); // SP_DEVINFO_DATA.cbSize
                         path = UsbEnumerator.InterfacePath(set, ref data, di);
                         if (path.Length > 0)
                         {
-                            SpDevInfoData info = (SpDevInfoData)Marshal.PtrToStructure(di, typeof(SpDevInfoData));
-                            instance = UsbEnumerator.DeviceIdOf(info.DevInst);
-                            string owner = UsbEnumerator.ResolveOwner(instance, info.DevInst);
                             string vid, pid;
                             if (UsbEnumerator.ParseVidPid(path, out vid, out pid))
                             {
@@ -415,6 +413,12 @@ namespace PeriphPower
                                 // called from a background thread. System-owned mouse/keyboard
                                 // collections already fail CreateFile with ERROR_ACCESS_DENIED,
                                 // and the frame verifier rejects all non-vendor traffic.
+                                // Resolve the owning composite device only for readable
+                                // collections: the PnP lookups below are the expensive part
+                                // and are pointless for the system collections just skipped.
+                                SpDevInfoData info = (SpDevInfoData)Marshal.PtrToStructure(di, typeof(SpDevInfoData));
+                                string instance = UsbEnumerator.DeviceIdOf(info.DevInst);
+                                string owner = UsbEnumerator.ResolveOwner(instance, info.DevInst);
                                 ChannelInfo info2 = new ChannelInfo();
                                 info2.Path = path;
                                 info2.VidPid = vidPid;
@@ -482,10 +486,35 @@ namespace PeriphPower
         // Frame decoding (read-only observations)
         // ------------------------------------------------------------------
 
+        private static readonly char[] HexUpper = "0123456789ABCDEF".ToCharArray();
+
+        // Uppercase hex separated by spaces, identical to BitConverter.ToString(...).Replace("-", " "),
+        // but without the intermediate string arrays. Only built when a frame is actually recorded.
+        private static string ToHex(byte[] data, int length)
+        {
+            if (length <= 0) return "";
+            char[] chars = new char[length * 3 - 1];
+            int p = 0;
+            for (int i = 0; i < length; i++)
+            {
+                byte b = data[i];
+                chars[p++] = HexUpper[b >> 4];
+                chars[p++] = HexUpper[b & 0x0F];
+                if (i + 1 < length) chars[p++] = ' ';
+            }
+            return new string(chars);
+        }
+
         private static void ProcessFrame(string path, string deviceKey, string vidPid, byte[] data, int length)
         {
             if (length < 4) return;
-            string hex = BitConverter.ToString(data, 0, length).Replace("-", " ");
+            // Classify the frame family before taking the lock; only known
+            // fields are read, so this is allocation-free.
+            bool bbFamily = length >= 7 && data[0] == 0xBB && data[1] == 0xB0 && data[2] == 0x42;
+            bool aulaFamily = length >= 27 && data[1] == 0x55 && data[2] == 0x10 &&
+                data[23] == 0x0C && data[24] == 0x11 && data[25] == 0x02;
+            int magic = (data[0] << 16) | (data[1] << 8) | data[2];
+
             lock (Gate)
             {
                 FrameTracker t;
@@ -498,37 +527,46 @@ namespace PeriphPower
                 if (t.Length != length)
                 {
                     t.Length = length;
+                    t.MagicCode = -1;
                     t.Magic = "";
                     t.Stable = 0;
                     t.LastLevel = -1;
                     t.RecentCount = 0;
                 }
-                string magic = data[0].ToString("X2") + data[1].ToString("X2") + data[2].ToString("X2");
-                if (magic != t.Magic)
+                if (magic != t.MagicCode)
                 {
-                    t.Magic = magic;
+                    t.MagicCode = magic;
+                    t.Magic = ToHex(data, 3);
                     t.Stable = 0;
                     t.RecentCount = 0;
                 }
-                byte[] copy = new byte[length];
-                Array.Copy(data, copy, length);
-                t.Recent[t.RecentCount % 3] = copy;
+                int slot = t.RecentCount % 3;
+                byte[] buf = t.Recent[slot];
+                if (buf.Length < length)
+                {
+                    buf = new byte[length];
+                    t.Recent[slot] = buf;
+                }
+                Array.Copy(data, 0, buf, 0, length);
                 t.RecentCount++;
                 bool approved = IsApproved(deviceKey, vidPid);
 
                 // Known listen-only family: BB B0 42 .. .. status level
-                if (length >= 7 && data[0] == 0xBB && data[1] == 0xB0 && data[2] == 0x42)
+                if (bbFamily)
                 {
                     int level = data[6];
                     if (level <= 100)
                     {
                         if (level == t.LastLevel) t.Stable++;
                         else { t.Stable = 1; t.LastLevel = level; }
-                        bool charging = (data[5] & 0x02) != 0;
-                        if (approved && t.Stable >= 2)
-                            SetVerified(deviceKey, vidPid, level, charging, "BBB042|7|6|5", hex, t.Frames);
-                        else if (!approved && t.Stable >= 3)
-                            SetCandidate(deviceKey, vidPid, level, "BBB042|7|6|5", hex, t.Frames);
+                        bool stableEnough = approved ? t.Stable >= 2 : t.Stable >= 3;
+                        if (stableEnough)
+                        {
+                            string hex = ToHex(data, length);
+                            bool charging = (data[5] & 0x02) != 0;
+                            if (approved) SetVerified(deviceKey, vidPid, level, charging, "BBB042|7|6|5", hex, t.Frames);
+                            else SetCandidate(deviceKey, vidPid, level, "BBB042|7|6|5", hex, t.Frames);
+                        }
                         return;
                     }
                 }
@@ -537,18 +575,20 @@ namespace PeriphPower
                 // User confirmed the level by FN+B showing 93% while byte26
                 // was 0x5D (93). Fixed marker 0C 11 02 at bytes 23..25 keeps
                 // this distinct from other 00 55 frames (e.g. device info).
-                if (length >= 27 && data[1] == 0x55 && data[2] == 0x10 &&
-                    data[23] == 0x0C && data[24] == 0x11 && data[25] == 0x02)
+                if (aulaFamily)
                 {
                     int aulaLevel = data[26];
                     if (aulaLevel <= 100)
                     {
                         if (aulaLevel == t.LastLevel) t.Stable++;
                         else { t.Stable = 1; t.LastLevel = aulaLevel; }
-                        if (approved && t.Stable >= 2)
-                            SetVerified(deviceKey, vidPid, aulaLevel, false, "AULA|33|26", hex, t.Frames);
-                        else if (!approved && t.Stable >= 3)
-                            SetCandidate(deviceKey, vidPid, aulaLevel, "AULA|33|26", hex, t.Frames);
+                        bool stableEnough = approved ? t.Stable >= 2 : t.Stable >= 3;
+                        if (stableEnough)
+                        {
+                            string hex = ToHex(data, length);
+                            if (approved) SetVerified(deviceKey, vidPid, aulaLevel, false, "AULA|33|26", hex, t.Frames);
+                            else SetCandidate(deviceKey, vidPid, aulaLevel, "AULA|33|26", hex, t.Frames);
+                        }
                         return;
                     }
                 }
@@ -564,7 +604,7 @@ namespace PeriphPower
                         t.CandidateOffset = offset;
                         t.CandidateSignature = t.Magic + "|" + length + "|" + offset + "|?";
                         int level = data[offset];
-                        SetCandidate(deviceKey, vidPid, level, t.CandidateSignature, hex, t.Frames);
+                        SetCandidate(deviceKey, vidPid, level, t.CandidateSignature, ToHex(data, length), t.Frames);
                     }
                 }
             }

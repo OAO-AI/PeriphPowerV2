@@ -37,6 +37,11 @@ namespace PeriphPower
         private const string WindowTitle = "外设电量";
         private const int DefaultWidth = 1100;
         private const int DefaultHeight = 760;
+        private const int GuardActiveMs = 1200;
+        private const int GuardIdleMs = 2500;
+        private const uint SMTO_ABORTIFHUNG = 0x0002;
+        private const uint IconQueryTimeoutMs = 150;
+        private const uint IconSetTimeoutMs = 200;
 
         private readonly int port;
         private readonly string dataDir;
@@ -64,7 +69,7 @@ namespace PeriphPower
             this.dataDir = dataDir;
             this.settings = settings;
             guard = new Timer();
-            guard.Interval = 1200;
+            guard.Interval = GuardActiveMs;
             guard.Tick += delegate { Guard(); };
             guard.Start();
         }
@@ -138,9 +143,11 @@ namespace PeriphPower
                 hwnd = IntPtr.Zero;
                 // Edge never produced a window (crash / killed): allow a retry.
                 if (launching && (DateTime.Now - launchStarted).TotalMilliseconds >= LaunchWaitMs) launching = false;
+                if (guard.Interval != GuardIdleMs) guard.Interval = GuardIdleMs;
                 return;
             }
             launching = false;
+            if (guard.Interval != GuardActiveMs) guard.Interval = GuardActiveMs;
             if (h != hwnd)
             {
                 hwnd = h;
@@ -369,17 +376,18 @@ namespace PeriphPower
                 if (big < 16) big = 16;
                 if (!force && big == iconSize && bigIcon != IntPtr.Zero)
                 {
-                    // Chromium may overwrite the icon when the page repaints.
-                    IntPtr current = SendMessage(h, WM_GETICON, (IntPtr)ICON_BIG, IntPtr.Zero);
-                    if (current == bigIcon) return;
+                    // Chromium may overwrite the icon when the page repaints. Query
+                    // with a timeout so a busy renderer can never hang this thread.
+                    IntPtr current;
+                    if (!TryGetIcon(h, ICON_BIG, out current) || current == bigIcon) return;
                 }
 
                 IntPtr newBig = IconFactory.AppIcon(big);
                 IntPtr newSmall = IconFactory.AppIcon(GetSystemMetrics(SM_CXSMICON));
                 if (newBig == IntPtr.Zero) return;
 
-                SendMessage(h, WM_SETICON, (IntPtr)ICON_BIG, newBig);
-                if (newSmall != IntPtr.Zero) SendMessage(h, WM_SETICON, (IntPtr)ICON_SMALL, newSmall);
+                TrySetIcon(h, ICON_BIG, newBig);
+                if (newSmall != IntPtr.Zero) TrySetIcon(h, ICON_SMALL, newSmall);
 
                 if (bigIcon != IntPtr.Zero && bigIcon != newBig) IconFactory.DestroyIcon(bigIcon);
                 if (smallIcon != IntPtr.Zero && smallIcon != newSmall) IconFactory.DestroyIcon(smallIcon);
@@ -459,13 +467,47 @@ namespace PeriphPower
             return null;
         }
 
+        private static bool TryGetIcon(IntPtr h, int which, out IntPtr icon)
+        {
+            icon = IntPtr.Zero;
+            try
+            {
+                IntPtr result;
+                IntPtr ok = SendMessageTimeout(h, WM_GETICON, (IntPtr)which, IntPtr.Zero,
+                    SMTO_ABORTIFHUNG, IconQueryTimeoutMs, out result);
+                if (ok == IntPtr.Zero) return false;
+                icon = result;
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
+        private static void TrySetIcon(IntPtr h, int which, IntPtr icon)
+        {
+            try
+            {
+                IntPtr result;
+                SendMessageTimeout(h, WM_SETICON, (IntPtr)which, icon,
+                    SMTO_ABORTIFHUNG, IconSetTimeoutMs, out result);
+            }
+            catch (Exception) { }
+        }
+
+        [ThreadStatic]
+        private static StringBuilder tlsClsBuf;
+        [ThreadStatic]
+        private static StringBuilder tlsTitleBuf;
+
         private static bool FindCallback(IntPtr h, IntPtr lparam)
         {
             if (!IsWindow(h)) return true;
-            StringBuilder cls = new StringBuilder(64);
-            if (GetClassNameW(h, cls, cls.Capacity) == 0) return true;
+            StringBuilder cls = tlsClsBuf ?? (tlsClsBuf = new StringBuilder(96));
+            cls.Length = 0;
+            int n = GetClassNameW(h, cls, cls.Capacity);
+            if (n != WindowClass.Length) return true;
             if (cls.ToString() != WindowClass) return true;
-            StringBuilder title = new StringBuilder(256);
+            StringBuilder title = tlsTitleBuf ?? (tlsTitleBuf = new StringBuilder(128));
+            title.Length = 0;
             if (GetWindowTextW(h, title, title.Capacity) == 0) return true;
             if (title.ToString() != WindowTitle) return true;
             found = h;
@@ -591,6 +633,10 @@ namespace PeriphPower
 
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr SendMessageTimeout(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam,
+            uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
 
         [DllImport("user32.dll")]
         private static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
